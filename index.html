@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Inventaris Gudang - NIM 25120400006</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Vue 3 CDN -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+</head>
+<body>
+  <div id="app" class="container">
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>Dashboard Inventaris Gudang</h1>
+        <p class="subtitle">Mahasiswa: NIM 25120400006 (Soal B - Genap)</p>
+      </div>
+      <button class="btn btn-primary" @click="bukaModalTambah">+ Tambah Barang</button>
+    </header>
+
+    <!-- 4 Tile Ringkasan (Computed) -->
+    <section class="summary-grid">
+      <div class="card stat-card">
+        <span class="stat-label">Total Barang</span>
+        <strong class="stat-value">{{ totalBarang }}</strong>
+        <span class="stat-desc">Jenis item terdaftar</span>
+      </div>
+      <div class="card stat-card warning-border">
+        <span class="stat-label">Stok Menipis + Habis</span>
+        <strong class="stat-value text-danger">{{ stokMenipisDanHabis }}</strong>
+        <span class="stat-desc">Stok ≤ 10 unit (Perlu restock)</span>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Jumlah Kategori</span>
+        <strong class="stat-value">{{ jumlahKategori }}</strong>
+        <span class="stat-desc">Kategori barang unik</span>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Total Unit</span>
+        <strong class="stat-value">{{ totalUnit }}</strong>
+        <span class="stat-desc">Akumulasi seluruh stok</span>
+      </div>
+    </section>
+
+    <!-- Visualisasi Stok per Kategori (Bonus CSS Bar) -->
+    <section class="card chart-section" v-if="!isLoading && !errorMessage && barangList.length > 0">
+      <h2>Ringkasan Stok per Kategori</h2>
+      <div class="bar-list">
+        <div class="bar-item" v-for="kat in stokPerKategori" :key="kat.kategori">
+          <div class="bar-info">
+            <span>{{ kat.kategori }}</span>
+            <strong>{{ kat.total }} unit ({{ kat.persentase }}%)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" :style="{ width: kat.persentase + '%' }"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Toolbar Pencarian & Pengurutan -->
+    <section class="toolbar card">
+      <div class="search-box">
+        <input
+          type="text"
+          v-model="searchQuery"
+          placeholder="Cari berdasarkan nama atau kategori barang..."
+          aria-label="Pencarian barang"
+        />
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-secondary" @click="toggleSort">
+          Urutkan Nama: {{ sortOrder === 'asc' ? 'A - Z ↑' : 'Z - A ↓' }}
+        </button>
+        <button class="btn btn-outline" @click="fetchBarang" :disabled="isLoading">
+          ↻ Refresh
+        </button>
+      </div>
+    </section>
+
+    <!-- State Handling UI: Loading / Error / Kosong / Tabel Data -->
+    <main class="card table-wrapper">
+      <!-- Loading State -->
+      <div v-if="isLoading" class="state-box">
+        <div class="spinner"></div>
+        <p>Memuat data inventaris dari server...</p>
+      </div>
+
+      <!-- Error State -->
+      <div v-else-if="errorMessage" class="state-box error-state">
+        <p><strong>Terjadi Kesalahan:</strong> {{ errorMessage }}</p>
+        <button class="btn btn-primary" @click="fetchBarang">Coba Lagi</button>
+      </div>
+
+      <!-- Empty State -->
+      <div v-else-if="sortedBarang.length === 0" class="state-box">
+        <p>Data barang tidak ditemukan. Coba kata kunci lain atau tambahkan barang baru.</p>
+      </div>
+
+      <!-- Data Table -->
+      <div v-else class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Nama Barang</th>
+              <th>Kategori</th>
+              <th>Jumlah Stok</th>
+              <th>Status Stok</th>
+              <th>Lokasi Gudang</th>
+              <th class="text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in sortedBarang" :key="item.id">
+              <td>#{{ item.id }}</td>
+              <td class="fw-bold">{{ item.nama }}</td>
+              <td><span class="tag-kategori">{{ item.kategori }}</span></td>
+              <td>{{ item.jumlah_stok }} unit</td>
+              <td>
+                <span :class="['badge', getStatusClass(item.jumlah_stok)]">
+                  {{ getStatusLabel(item.jumlah_stok) }}
+                </span>
+              </td>
+              <td>{{ item.lokasi_gudang }}</td>
+              <td class="action-cell">
+                <button class="btn-sm btn-edit" @click="bukaModalEdit(item)">Edit</button>
+                <button class="btn-sm btn-delete" @click="hapusBarang(item.id, item.nama)">Hapus</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- Modal Form Tambah / Edit Barang -->
+    <div v-if="showModal" class="modal-backdrop" @click.self="tutupModal">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>{{ isEditMode ? 'Edit Barang Inventaris' : 'Tambah Barang Baru' }}</h2>
+          <button class="close-btn" @click="tutupModal">×</button>
+        </div>
+        <form @submit.prevent="simpanBarang">
+          <div class="form-group">
+            <label>Nama Barang *</label>
+            <input type="text" v-model.trim="formData.nama" required placeholder="Contoh: Monitor LG 24 Inch" />
+          </div>
+          <div class="form-group">
+            <label>Kategori *</label>
+            <input type="text" v-model.trim="formData.kategori" required placeholder="Contoh: Elektronik / ATK / Jaringan" />
+          </div>
+          <div class="form-group">
+            <label>Jumlah Stok *</label>
+            <input type="number" v-model.number="formData.jumlah_stok" min="0" required />
+          </div>
+          <div class="form-group">
+            <label>Lokasi Gudang *</label>
+            <input type="text" v-model.trim="formData.lokasi_gudang" required placeholder="Contoh: Gudang A - Rak 02" />
+          </div>
+          <p v-if="formError" class="form-error">{{ formError }}</p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" @click="tutupModal">Batal</button>
+            <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+              {{ isSubmitting ? 'Menyimpan...' : 'Simpan Data' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
