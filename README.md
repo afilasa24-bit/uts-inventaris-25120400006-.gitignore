@@ -1,0 +1,1 @@
+# uts-inventaris-25120400006-.gitignore
